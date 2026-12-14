@@ -210,13 +210,27 @@ else
   mkfs.ext4 -F -L nixos "$P_ROOT"
 fi
 
+# O libmount desta versão consulta o banco do udev para descobrir o tipo de
+# filesystem. Como as partições acabaram de ser formatadas, precisamos forçar
+# o udev a reprocessá-las; caso contrário ele ainda não terá UUID/TYPE e o
+# `mount` sem `-t` tentará outros filesystems (inclusive vfat).
+log "Reprocessando as novas partições no udev"
+for dev in "$P_ROOT" "$P_BOOT"; do
+  udevadm trigger --action=change --sysname-match="$(basename "$dev")" 2>/dev/null || true
+done
+udevadm settle 2>/dev/null || true
+
 # ----------------------------- Montagem --------------------------------------
 log "Montando sistemas de arquivos em /mnt"
 mkdir -p /mnt
-mount "$P_ROOT" /mnt
+mount -t ext4 "$P_ROOT" /mnt
 SCRIPT_MOUNTED_MNT=1
 mkdir -p /mnt/boot
-mount "$P_BOOT" /mnt/boot
+if [[ "$BOOT_MODE" == "uefi" ]]; then
+  mount -t vfat "$P_BOOT" /mnt/boot
+else
+  mount -t ext4 "$P_BOOT" /mnt/boot
+fi
 
 # ----------------------------- Configuração NixOS ----------------------------
 log "Gerando hardware-configuration.nix"
